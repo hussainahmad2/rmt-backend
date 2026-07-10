@@ -5,12 +5,63 @@ export const lunchCategories = ["main", "side", "drink", "dessert", "snack"] as 
 export const lunchMenuStatus = ["draft", "published", "closed"] as const;
 export const lunchOrderStatus = ["pending", "confirmed", "preparing", "served", "cancelled"] as const;
 export const lunchBillStatus = ["pending", "paid", "waived"] as const;
+export const lunchSheetStatus = ["draft", "submitted", "approved", "rejected"] as const;
+export const lunchMeetingStatus = ["scheduled", "completed", "cancelled"] as const;
 
 export const lunchManagers = mysqlTable("lunch_managers", {
   id: int("id").primaryKey().autoincrement(),
   orgId: int("org_id").notNull(),
   employeeId: int("employee_id").notNull(),
   isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const lunchStaff = mysqlTable("lunch_staff", {
+  id: int("id").primaryKey().autoincrement(),
+  orgId: int("org_id").notNull(),
+  employeeId: int("employee_id").notNull(),
+  isActive: boolean("is_active").default(true),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const lunchMonthlySheets = mysqlTable("lunch_monthly_sheets", {
+  id: int("id").primaryKey().autoincrement(),
+  orgId: int("org_id").notNull(),
+  yearMonth: varchar("year_month", { length: 7 }).notNull(),
+  periodStart: date("period_start").notNull(),
+  periodEnd: date("period_end").notNull(),
+  status: varchar("status", { length: 20, enum: lunchSheetStatus }).default("draft"),
+  submittedById: int("submitted_by_id"),
+  approvedById: int("approved_by_id"),
+  submittedAt: timestamp("submitted_at"),
+  approvedAt: timestamp("approved_at"),
+  rejectionReason: text("rejection_reason"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const lunchSheetEntries = mysqlTable("lunch_sheet_entries", {
+  id: int("id").primaryKey().autoincrement(),
+  sheetId: int("sheet_id").notNull(),
+  employeeId: int("employee_id").notNull(),
+  daysPresent: int("days_present").default(0),
+  totalMeals: int("total_meals").default(0),
+  grossAmount: decimal("gross_amount", { precision: 10, scale: 2 }).default("0"),
+  subsidyAmount: decimal("subsidy_amount", { precision: 10, scale: 2 }).default("0"),
+  netAmount: decimal("net_amount", { precision: 10, scale: 2 }).default("0"),
+  notes: text("notes"),
+});
+
+export const lunchTeamMeetings = mysqlTable("lunch_team_meetings", {
+  id: int("id").primaryKey().autoincrement(),
+  orgId: int("org_id").notNull(),
+  title: varchar("title", { length: 255 }).notNull(),
+  description: text("description"),
+  meetingDate: timestamp("meeting_date").notNull(),
+  location: varchar("location", { length: 255 }),
+  status: varchar("status", { length: 20, enum: lunchMeetingStatus }).default("scheduled"),
+  attendeeIds: text("attendee_ids"),
+  createdById: int("created_by_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -78,6 +129,7 @@ export const lunchBills = mysqlTable("lunch_bills", {
   subsidyAmount: decimal("subsidy_amount", { precision: 10, scale: 2 }).default("0"),
   netAmount: decimal("net_amount", { precision: 10, scale: 2 }).default("0"),
   status: varchar("status", { length: 20, enum: lunchBillStatus }).default("pending"),
+  monthlySheetId: int("monthly_sheet_id"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -101,4 +153,8 @@ export type LunchMenu = typeof lunchMenus.$inferSelect;
 export type LunchOrder = typeof lunchOrders.$inferSelect;
 export type LunchBill = typeof lunchBills.$inferSelect;
 export type LunchManager = typeof lunchManagers.$inferSelect;
+export type LunchStaff = typeof lunchStaff.$inferSelect;
+export type LunchMonthlySheet = typeof lunchMonthlySheets.$inferSelect;
+export type LunchSheetEntry = typeof lunchSheetEntries.$inferSelect;
+export type LunchTeamMeeting = typeof lunchTeamMeetings.$inferSelect;
 export type LunchSettings = typeof lunchSettings.$inferSelect;

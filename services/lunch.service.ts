@@ -1,8 +1,9 @@
 import { db } from "../db";
 import { eq, and, desc, gte, lte, sql } from "drizzle-orm";
 import {
-  lunchManagers, lunchMenuItems, lunchMenus, lunchMenuDayItems,
+  lunchManagers, lunchStaff, lunchMenuItems, lunchMenus, lunchMenuDayItems,
   lunchOrders, lunchOrderLines, lunchBills, lunchSettings,
+  lunchMonthlySheets, lunchSheetEntries, lunchTeamMeetings,
   employees,
 } from "@shared/schema";
 
@@ -46,6 +47,239 @@ export const lunchStorage = {
     await db.delete(lunchManagers).where(eq(lunchManagers.id, id));
   },
 
+  async getStaff(orgId: number) {
+    const staff = await db.select().from(lunchStaff).where(eq(lunchStaff.orgId, orgId));
+    const result = [];
+    for (const s of staff) {
+      const emp = await db.query.employees.findFirst({
+        where: eq(employees.id, s.employeeId),
+        with: { user: true, department: true },
+      });
+      result.push({ ...s, employee: emp });
+    }
+    return result;
+  },
+
+  async addStaff(orgId: number, employeeId: number) {
+    const existing = await db.select().from(lunchStaff)
+      .where(and(eq(lunchStaff.orgId, orgId), eq(lunchStaff.employeeId, employeeId)));
+    if (existing.length) return existing[0];
+    const [res] = await db.insert(lunchStaff).values({ orgId, employeeId });
+    const [row] = await db.select().from(lunchStaff).where(eq(lunchStaff.id, res.insertId));
+    return row!;
+  },
+
+  async removeStaff(id: number) {
+    await db.delete(lunchStaff).where(eq(lunchStaff.id, id));
+  },
+
+  async getMonthlySheets(orgId: number) {
+    const sheets = await db.select().from(lunchMonthlySheets)
+      .where(eq(lunchMonthlySheets.orgId, orgId))
+      .orderBy(desc(lunchMonthlySheets.yearMonth));
+    return sheets;
+  },
+
+  async getMonthlySheet(sheetId: number) {
+    const [sheet] = await db.select().from(lunchMonthlySheets).where(eq(lunchMonthlySheets.id, sheetId));
+    if (!sheet) return null;
+    const entries = await db.select().from(lunchSheetEntries).where(eq(lunchSheetEntries.sheetId, sheetId));
+    const enriched = [];
+    for (const entry of entries) {
+      const emp = await db.query.employees.findFirst({
+        where: eq(employees.id, entry.employeeId),
+        with: { user: true, department: true },
+      });
+      enriched.push({ ...entry, employee: emp });
+    }
+    let submittedBy = null;
+    let approvedBy = null;
+    if (sheet.submittedById) {
+      submittedBy = await db.query.employees.findFirst({
+        where: eq(employees.id, sheet.submittedById),
+        with: { user: true },
+      });
+    }
+    if (sheet.approvedById) {
+      approvedBy = await db.query.employees.findFirst({
+        where: eq(employees.id, sheet.approvedById),
+        with: { user: true },
+      });
+    }
+    return { ...sheet, entries: enriched, submittedBy, approvedBy };
+  },
+
+  async createMonthlySheet(orgId: number, yearMonth: string, createdById?: number) {
+    const existing = await db.select().from(lunchMonthlySheets)
+      .where(and(eq(lunchMonthlySheets.orgId, orgId), eq(lunchMonthlySheets.yearMonth, yearMonth)));
+    if (existing.length) return this.getMonthlySheet(existing[0].id);
+
+    const [y, m] = yearMonth.split("-").map(Number);
+    const periodStart = `${yearMonth}-01`;
+    const lastDay = new Date(y, m, 0).getDate();
+    const periodEnd = `${yearMonth}-${String(lastDay).padStart(2, "0")}`;
+
+    const [res] = await db.insert(lunchMonthlySheets).values({
+      orgId,
+      yearMonth,
+      periodStart: new Date(periodStart),
+      periodEnd: new Date(periodEnd),
+      status: "draft",
+      notes: createdById ? `Created by employee #${createdById}` : undefined,
+    });
+    return this.getMonthlySheet(res.insertId);
+  },
+
+  async saveSheetEntries(sheetId: number, entries: {
+    employeeId: number;
+    daysPresent: number;
+    totalMeals: number;
+    grossAmount: number;
+    subsidyAmount: number;
+    netAmount: number;
+    notes?: string;
+  }[]) {
+    const [sheet] = await db.select().from(lunchMonthlySheets).where(eq(lunchMonthlySheets.id, sheetId));
+    if (!sheet) throw new Error("Sheet not found");
+    if (sheet.status !== "draft" && sheet.status !== "rejected") {
+      throw new Error("Only draft or rejected sheets can be edited");
+    }
+
+    await db.delete(lunchSheetEntries).where(eq(lunchSheetEntries.sheetId, sheetId));
+    if (entries.length) {
+      await db.insert(lunchSheetEntries).values(
+        entries.map((e) => ({
+          sheetId,
+          employeeId: e.employeeId,
+          daysPresent: e.daysPresent,
+          totalMeals: e.totalMeals,
+          grossAmount: String(e.grossAmount),
+          subsidyAmount: String(e.subsidyAmount),
+          netAmount: String(e.netAmount),
+          notes: e.notes,
+        }))
+      );
+    }
+    return this.getMonthlySheet(sheetId);
+  },
+
+  async submitMonthlySheet(sheetId: number, submittedById: number) {
+    const [sheet] = await db.select().from(lunchMonthlySheets).where(eq(lunchMonthlySheets.id, sheetId));
+    if (!sheet) throw new Error("Sheet not found");
+    if (sheet.status !== "draft" && sheet.status !== "rejected") {
+      throw new Error("Sheet cannot be submitted in current status");
+    }
+    const entries = await db.select().from(lunchSheetEntries).where(eq(lunchSheetEntries.sheetId, sheetId));
+    if (!entries.length) throw new Error("Add at least one employee entry before submitting");
+
+    await db.update(lunchMonthlySheets).set({
+      status: "submitted",
+      submittedById,
+      submittedAt: new Date(),
+      rejectionReason: null,
+    }).where(eq(lunchMonthlySheets.id, sheetId));
+    return this.getMonthlySheet(sheetId);
+  },
+
+  async approveMonthlySheet(sheetId: number, approvedById: number) {
+    const sheet = await this.getMonthlySheet(sheetId);
+    if (!sheet) throw new Error("Sheet not found");
+    if (sheet.status !== "submitted") throw new Error("Only submitted sheets can be approved");
+
+    await db.delete(lunchBills).where(eq(lunchBills.monthlySheetId, sheetId));
+
+    for (const entry of sheet.entries) {
+      await db.insert(lunchBills).values({
+        orgId: sheet.orgId,
+        employeeId: entry.employeeId,
+        periodStart: new Date(String(sheet.periodStart)),
+        periodEnd: new Date(String(sheet.periodEnd)),
+        totalMeals: entry.totalMeals,
+        grossAmount: entry.grossAmount,
+        subsidyAmount: entry.subsidyAmount,
+        netAmount: entry.netAmount,
+        status: "pending",
+        monthlySheetId: sheetId,
+      });
+    }
+
+    await db.update(lunchMonthlySheets).set({
+      status: "approved",
+      approvedById,
+      approvedAt: new Date(),
+    }).where(eq(lunchMonthlySheets.id, sheetId));
+    return this.getMonthlySheet(sheetId);
+  },
+
+  async rejectMonthlySheet(sheetId: number, approvedById: number, reason: string) {
+    const [sheet] = await db.select().from(lunchMonthlySheets).where(eq(lunchMonthlySheets.id, sheetId));
+    if (!sheet) throw new Error("Sheet not found");
+    if (sheet.status !== "submitted") throw new Error("Only submitted sheets can be rejected");
+
+    await db.update(lunchMonthlySheets).set({
+      status: "rejected",
+      approvedById,
+      approvedAt: new Date(),
+      rejectionReason: reason,
+    }).where(eq(lunchMonthlySheets.id, sheetId));
+    return this.getMonthlySheet(sheetId);
+  },
+
+  async getMeetings(orgId: number) {
+    const meetings = await db.select().from(lunchTeamMeetings)
+      .where(eq(lunchTeamMeetings.orgId, orgId))
+      .orderBy(desc(lunchTeamMeetings.meetingDate));
+    const result = [];
+    for (const meeting of meetings) {
+      let createdBy = null;
+      if (meeting.createdById) {
+        createdBy = await db.query.employees.findFirst({
+          where: eq(employees.id, meeting.createdById),
+          with: { user: true },
+        });
+      }
+      const attendeeIds: number[] = meeting.attendeeIds ? JSON.parse(meeting.attendeeIds) : [];
+      const attendees = [];
+      for (const id of attendeeIds) {
+        const emp = await db.query.employees.findFirst({
+          where: eq(employees.id, id),
+          with: { user: true },
+        });
+        if (emp) attendees.push(emp);
+      }
+      result.push({ ...meeting, createdBy, attendees, attendeeIds });
+    }
+    return result;
+  },
+
+  async createMeeting(orgId: number, data: {
+    title: string;
+    description?: string;
+    meetingDate: string;
+    location?: string;
+    attendeeIds?: number[];
+    createdById?: number;
+  }) {
+    const [res] = await db.insert(lunchTeamMeetings).values({
+      orgId,
+      title: data.title,
+      description: data.description,
+      meetingDate: new Date(data.meetingDate),
+      location: data.location,
+      attendeeIds: data.attendeeIds?.length ? JSON.stringify(data.attendeeIds) : null,
+      createdById: data.createdById,
+      status: "scheduled",
+    });
+    const meetings = await this.getMeetings(orgId);
+    return meetings.find((m) => m.id === res.insertId)!;
+  },
+
+  async updateMeetingStatus(meetingId: number, status: string) {
+    await db.update(lunchTeamMeetings).set({ status: status as any }).where(eq(lunchTeamMeetings.id, meetingId));
+    const [meeting] = await db.select().from(lunchTeamMeetings).where(eq(lunchTeamMeetings.id, meetingId));
+    return meeting;
+  },
+
   async getMenuItems(orgId: number) {
     return db.select().from(lunchMenuItems)
       .where(eq(lunchMenuItems.orgId, orgId))
@@ -70,7 +304,7 @@ export const lunchStorage = {
 
   async getMenuByDate(orgId: number, menuDate: string) {
     const [menu] = await db.select().from(lunchMenus)
-      .where(and(eq(lunchMenus.orgId, orgId), eq(lunchMenus.menuDate, menuDate)));
+      .where(and(eq(lunchMenus.orgId, orgId), eq(lunchMenus.menuDate, new Date(menuDate))));
     if (!menu) return null;
     const dayItems = await db.select({
       dayItem: lunchMenuDayItems,
@@ -84,7 +318,7 @@ export const lunchStorage = {
   async createMenu(orgId: number, data: { menuDate: string; title?: string; itemIds?: number[]; createdById?: number }) {
     const [res] = await db.insert(lunchMenus).values({
       orgId,
-      menuDate: data.menuDate,
+      menuDate: new Date(data.menuDate),
       title: data.title || `Menu ${data.menuDate}`,
       status: "draft",
       createdById: data.createdById,
@@ -107,7 +341,7 @@ export const lunchStorage = {
 
   async getOrders(orgId: number, filters?: { date?: string; employeeId?: number; status?: string }) {
     const conditions = [eq(lunchOrders.orgId, orgId)];
-    if (filters?.date) conditions.push(eq(lunchOrders.orderDate, filters.date));
+    if (filters?.date) conditions.push(eq(lunchOrders.orderDate, new Date(filters.date)));
     if (filters?.employeeId) conditions.push(eq(lunchOrders.employeeId, filters.employeeId));
     if (filters?.status) conditions.push(eq(lunchOrders.status, filters.status as any));
 
@@ -162,7 +396,7 @@ export const lunchStorage = {
       orgId,
       employeeId: data.employeeId,
       menuId: data.menuId,
-      orderDate: data.orderDate,
+      orderDate: new Date(data.orderDate),
       status: "confirmed",
       totalAmount: String(total),
       subsidyAmount: String(subsidyAmount),
@@ -187,8 +421,8 @@ export const lunchStorage = {
 
   async getBills(orgId: number, periodStart?: string, periodEnd?: string) {
     const conditions = [eq(lunchBills.orgId, orgId)];
-    if (periodStart) conditions.push(gte(lunchBills.periodStart, periodStart));
-    if (periodEnd) conditions.push(lte(lunchBills.periodEnd, periodEnd));
+    if (periodStart) conditions.push(gte(lunchBills.periodStart, new Date(periodStart)));
+    if (periodEnd) conditions.push(lte(lunchBills.periodEnd, new Date(periodEnd)));
     const bills = await db.select().from(lunchBills).where(and(...conditions)).orderBy(desc(lunchBills.periodEnd));
     const result = [];
     for (const bill of bills) {
@@ -204,7 +438,7 @@ export const lunchStorage = {
   async generateBills(orgId: number, periodStart: string, periodEnd: string) {
     const orders = await this.getOrders(orgId);
     const periodOrders = orders.filter(
-      (o) => o.orderDate >= periodStart && o.orderDate <= periodEnd && o.status !== "cancelled"
+      (o) => String(o.orderDate) >= periodStart && String(o.orderDate) <= periodEnd && o.status !== "cancelled"
     );
 
     const byEmployee: Record<number, typeof periodOrders> = {};
@@ -221,8 +455,8 @@ export const lunchStorage = {
       const [res] = await db.insert(lunchBills).values({
         orgId,
         employeeId: Number(empId),
-        periodStart,
-        periodEnd,
+        periodStart: new Date(periodStart),
+        periodEnd: new Date(periodEnd),
         totalMeals: empOrders.length,
         grossAmount: String(gross),
         subsidyAmount: String(subsidy),
@@ -242,7 +476,7 @@ export const lunchStorage = {
     const bills = await this.getBills(orgId);
 
     const today = new Date().toISOString().split("T")[0];
-    const todayOrders = orders.filter((o) => o.orderDate === today);
+    const todayOrders = orders.filter((o) => String(o.orderDate) === today);
     const totalRevenue = orders.reduce((s, o) => s + Number(o.netAmount), 0);
     const byCategory: Record<string, number> = {};
     for (const order of orders) {

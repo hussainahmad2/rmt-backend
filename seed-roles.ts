@@ -20,6 +20,7 @@ async function seedRoles() {
     { name: 'Head of Department', slug: 'head_of_department', description: 'Head of Department' },
     { name: 'Deputy Director', slug: 'deputy_director', description: 'Deputy Director' },
     { name: 'Lunch Manager', slug: 'lunch_manager', description: 'Lunch / Cafeteria Manager' },
+    { name: 'Lunch Staff', slug: 'lunch_staff', description: 'Lunch attendance and billing sheet staff' },
     { name: 'Senior Employee', slug: 'senior_employee', description: 'Senior Employee' },
     { name: 'Junior Employee', slug: 'junior_employee', description: 'Junior Employee' },
     { name: 'Intern', slug: 'intern', description: 'Intern' },

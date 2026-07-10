@@ -10,7 +10,7 @@ export * from "./models/chat";
 export * from "./models/lunch";
 
 // === ENUMS ===
-export const userRoles = ["CEO", "CPO", "CTO", "CIO", "General Manager", "Admin Manager", "HR Manager", "Finance Manager", "Assistant Manager", "Manager", "Head of Department", "Deputy Director", "Lunch Manager", "Senior Employee", "Junior Employee", "Intern"] as const;
+export const userRoles = ["CEO", "CPO", "CTO", "CIO", "General Manager", "Admin Manager", "HR Manager", "Finance Manager", "Assistant Manager", "Manager", "Head of Department", "Deputy Director", "Lunch Manager", "Lunch Staff", "Senior Employee", "Junior Employee", "Intern"] as const;
 export const taskStatus = ["todo", "in_progress", "review", "completed", "archived"] as const;
 export const taskPriority = ["low", "medium", "high", "critical"] as const;
 export const employmentType = ["full-time", "part-time", "contract", "intern"] as const;
