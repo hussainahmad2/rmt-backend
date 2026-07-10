@@ -433,11 +433,15 @@ export class DatabaseStorage implements IStorage {
   // === RBAC Permissions ===
 
   async getUserPermissions(userId: string): Promise<string[]> {
-    // 1. Get user to find their role
+    const [authUser] = await db.select().from(users).where(eq(users.id, userId));
+    if (authUser?.role?.toLowerCase() === "superadmin") {
+      const allPerms = await this.getAllPermissions();
+      return allPerms.map((p) => p.name);
+    }
+
     const employee = await this.getEmployeeByUserId(userId);
     if (!employee || !employee.role) return [];
 
-    // 2. Get permissions for that role
     const rolePerms = await db.select({
       permissionName: permissions.name
     })
@@ -508,12 +512,21 @@ export class DatabaseStorage implements IStorage {
       await db.insert(permissions).values(p as any);
     }
 
-    // Assign full access to CEO/CTO
+    // Assign full access to CEO/CTO/CPO and Admin Manager
     const allPerms = await this.getAllPermissions();
-    const adminRoles = ["CEO", "CTO", "CPO"];
+    const adminRoles = ["CEO", "CTO", "CPO", "Admin Manager"];
 
     for (const role of adminRoles) {
       await this.updateRolePermissions(role, allPerms.map(p => p.id));
+    }
+
+    // Manager-level access for department leadership roles
+    const managerPerms = allPerms.filter(p =>
+      ["employees", "departments", "tasks", "analytics", "settings"].includes(p.resource) &&
+      ["read", "view", "create", "update", "manage"].includes(p.action)
+    );
+    for (const role of ["Manager", "Head of Department", "Deputy Director"]) {
+      await this.updateRolePermissions(role, managerPerms.map(p => p.id));
     }
 
     // Assign basic access to Employees

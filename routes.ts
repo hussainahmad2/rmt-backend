@@ -15,6 +15,9 @@ import { registerDepartmentController } from "./controllers/department.controlle
 import { registerEmployeeController } from "./controllers/employee.controller";
 import { registerTaskController } from "./controllers/task.controller";
 import { registerAnalyticsController } from "./controllers/analytics.controller";
+import { registerSuperadminController } from "./controllers/superadmin.controller";
+import { registerLunchController } from "./controllers/lunch.controller";
+import { activityLogger } from "./middleware/activity-logger";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -24,6 +27,7 @@ export async function registerRoutes(
   await setupAuth(app);
   console.log("Auth setup complete");
   registerAuthRoutes(app);
+  app.use("/api", activityLogger());
 
   console.log("Setting up WebSocket server...");
   wsManager.attachToServer(httpServer);
@@ -42,6 +46,8 @@ export async function registerRoutes(
   registerEmployeeController(app);
   registerTaskController(app);
   registerAnalyticsController(app);
+  registerSuperadminController(app);
+  registerLunchController(app);
 
   return httpServer;
 }

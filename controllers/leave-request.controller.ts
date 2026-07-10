@@ -53,7 +53,11 @@ export function registerLeaveRequestController(app: Express) {
       let updatedRequest;
       if (employee.role === "HR Manager" || (employee.role && employee.role.includes("HR"))) {
         updatedRequest = await storage.approveByHR(Number(req.params.id), employee.id, req.body.notes);
-      } else if (employee.id === leaveRequest.employee.managerId || (employee.role && employee.role.includes("Manager"))) {
+      } else if (
+        employee.role === "Admin Manager" ||
+        employee.id === leaveRequest.employee.managerId ||
+        (employee.role && employee.role.includes("Manager"))
+      ) {
         updatedRequest = await storage.approveByManager(Number(req.params.id), employee.id, req.body.notes);
       } else {
         return res.status(403).json({ message: "Insufficient permissions to approve this leave request" });
@@ -81,7 +85,11 @@ export function registerLeaveRequestController(app: Express) {
       let updatedRequest;
       if (employee.role === "HR Manager" || (employee.role && employee.role.includes("HR"))) {
         updatedRequest = await storage.rejectByHR(Number(req.params.id), employee.id, input?.rejectionReason);
-      } else if (employee.id === leaveRequest.employee.managerId || (employee.role && employee.role.includes("Manager"))) {
+      } else if (
+        employee.role === "Admin Manager" ||
+        employee.id === leaveRequest.employee.managerId ||
+        (employee.role && employee.role.includes("Manager"))
+      ) {
         updatedRequest = await storage.rejectByManager(Number(req.params.id), employee.id, input?.rejectionReason);
       } else {
         return res.status(403).json({ message: "Insufficient permissions to reject this leave request" });

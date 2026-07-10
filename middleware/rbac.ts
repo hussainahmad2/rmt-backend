@@ -1,5 +1,6 @@
 import type { Request, Response, NextFunction } from "express";
 import { storage } from "../storage";
+import { isSuperadmin } from "../lib/superadmin";
 
 // Extend Express Request to include user permissions
 declare global {
@@ -20,9 +21,14 @@ export function requirePermission(permission: string) {
         }
 
         try {
+            const user = req.user as any;
+
+            if (isSuperadmin(user.role)) {
+                return next();
+            }
+
             // Get user permissions if not already loaded
             if (!req.user.permissions) {
-                const user = req.user as any;
                 req.user.permissions = await storage.getUserPermissions(user.id);
             }
 
@@ -53,6 +59,11 @@ export function requireRole(roles: string[]) {
         }
 
         const user = req.user as any;
+
+        if (isSuperadmin(user.role)) {
+            return next();
+        }
+
         if (!roles.includes(user.role)) {
             return res.status(403).json({
                 message: "Forbidden",

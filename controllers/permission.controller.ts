@@ -11,12 +11,12 @@ export function registerPermissionController(app: Express) {
     res.json(permissions);
   });
 
-  app.get("/api/permissions", requireRole(["CEO", "CTO", "CPO"]), async (_req, res) => {
+  app.get("/api/permissions", requireRole(["CEO", "CTO", "CPO", "superadmin"]), async (_req, res) => {
     const perms = await storage.getAllPermissions();
     res.json(perms);
   });
 
-  app.get("/api/permissions/role/:role", requireRole(["CEO", "CTO", "CPO"]), async (req, res) => {
+  app.get("/api/permissions/role/:role", requireRole(["CEO", "CTO", "CPO", "superadmin"]), async (req, res) => {
     const perms = await storage.getRolePermissions(req.params.role);
     res.json(perms);
   });
